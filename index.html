@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Monitor SMSB</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+/* Panel de instrumentacion: cabecera azul noche como la GUI de escritorio,
+   tarjetas por variable con su color de serie, historico y tabla de reporte. */
+:root {
+  color-scheme: dark;
+  --bg:        #0b1120;   /* fondo azul noche (GUI) */
+  --card:      #161f32;
+  --card-2:    #0f172a;   /* campos y cajas internas */
+  --border:    #2d3a52;
+  --grid:      #1f2a40;
+  --text:      #e2e8f0;
+  --muted:     #94a3b8;
+  --faint:     #64748b;
+  --accent:    #3b82f6;
+  --head-a:    #0f172a;
+  --head-b:    #1e406e;
+  --ok:  #4ade80; --ok-bg:  #0e3422;
+  --warn:#fbbf24; --warn-bg:#422a0a;
+  --bad: #f87171; --bad-bg: #451216;
+  /* series (mismos colores que la GUI) */
+  --c-temp: #f85252; --c-hum: #38bdf8; --c-lux: #facc15;
+  --c-volt: #f472b6; --c-corr: #2dd4bf; --c-pot: #a78bfa; --c-ene: #fb923c;
+  --shadow: 0 6px 18px rgba(0,0,0,.40);
+  --f-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --f-body: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --bg: #eef2f7; --card: #ffffff; --card-2: #f4f6fa; --border: #d8dfea; --grid: #e7ecf3;
+    --text: #0f172a; --muted: #475569; --faint: #7b8798; --accent: #2563eb;
+    --head-a: #0f172a; --head-b: #1e406e;
+    --ok: #15803d; --ok-bg: #dcfce7; --warn: #b45309; --warn-bg: #fef3c7; --bad: #b91c1c; --bad-bg: #fee2e2;
+    --c-temp: #dc2626; --c-hum: #0284c7; --c-lux: #ca8a04; --c-volt: #db2777; --c-corr: #0d9488; --c-pot: #7c3aed; --c-ene: #ea580c;
+    --shadow: 0 4px 14px rgba(15,23,42,.08);
+  }
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #eef2f7; --card: #ffffff; --card-2: #f4f6fa; --border: #d8dfea; --grid: #e7ecf3;
+  --text: #0f172a; --muted: #475569; --faint: #7b8798; --accent: #2563eb;
+  --head-a: #0f172a; --head-b: #1e406e;
+  --ok: #15803d; --ok-bg: #dcfce7; --warn: #b45309; --warn-bg: #fef3c7; --bad: #b91c1c; --bad-bg: #fee2e2;
+  --c-temp: #dc2626; --c-hum: #0284c7; --c-lux: #ca8a04; --c-volt: #db2777; --c-corr: #0d9488; --c-pot: #7c3aed; --c-ene: #ea580c;
+  --shadow: 0 4px 14px rgba(15,23,42,.08);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--text); font: 14px/1.45 var(--f-body); -webkit-font-smoothing: antialiased; }
+.num { font-variant-numeric: tabular-nums; }
+.wrap { max-width: 1320px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+
+/* ---------- cabecera ---------- */
+.head { background: linear-gradient(120deg, var(--head-a), var(--head-b)); color: #fff; border-bottom: 1px solid var(--border); }
+.head .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; padding-block: 18px; }
+.logo { width: 46px; height: 46px; border-radius: 12px; background: rgba(255,255,255,.11); display: grid; place-items: center; flex: none; }
+.titulos { min-width: 0; }
+.titulos h1 { margin: 0; font: 700 24px/1.15 var(--f-display); letter-spacing: -.01em; text-wrap: balance; }
+.titulos p { margin: 2px 0 0; color: #cbd5e1; font-size: 13px; }
+.head-der { margin-left: auto; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.reloj { color: #cbd5e1; font-size: 14px; }
+.pildora { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 999px; font-weight: 600; font-size: 13px; color: #fff; background: #475569; }
+.pildora .pt { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.pildora.ok   { background: #16a34a; }
+.pildora.warn { background: #d97706; }
+.pildora.bad  { background: #dc2626; }
+.pildora.ok .pt { animation: latido 2s ease-in-out infinite; }
+@keyframes latido { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .pildora.ok .pt { animation: none; } }
+
+/* ---------- barra de estado ---------- */
+.estado { background: var(--card); border-bottom: 1px solid var(--border); }
+.estado .wrap { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; padding-block: 10px; font-size: 13px; color: var(--muted); }
+.estado b { color: var(--text); font-weight: 600; }
+.estado .msg { font-weight: 600; }
+.estado .msg.ok { color: var(--ok); } .estado .msg.warn { color: var(--warn); } .estado .msg.bad { color: var(--bad); }
+.estado .sep { flex: 1; }
+
+main.wrap { padding-block: 18px 40px; display: grid; gap: 18px; }
+
+/* ---------- controles de ventana ---------- */
+.barra { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.barra h2 { margin: 0; font: 600 17px var(--f-display); }
+.barra .sub { color: var(--muted); font-size: 13px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--text); cursor: pointer; display: inline-flex; align-items: center; gap: 7px; }
+.chip:hover { border-color: var(--accent); }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.chip .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.chip:focus-visible, .btn:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn { font: inherit; font-size: 13px; font-weight: 600; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--text); cursor: pointer; }
+.btn:hover { border-color: var(--accent); }
+.empuje { margin-left: auto; }
+
+/* ---------- tarjetas por variable ---------- */
+.vars { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.tv { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px 12px; box-shadow: var(--shadow); display: grid; gap: 10px; min-width: 0; border-top: 3px solid var(--serie); }
+.tv-cab { display: flex; align-items: center; gap: 10px; }
+.tv-ico { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: color-mix(in srgb, var(--serie) 16%, transparent); color: var(--serie); flex: none; }
+.tv-nom { font-weight: 600; font-size: 15px; }
+.tv-sen { color: var(--faint); font-size: 12px; }
+.tv-ins { margin-left: auto; font-size: 11.5px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+.tv-ins.ok  { color: var(--ok);  background: var(--ok-bg); }
+.tv-ins.bad { color: var(--bad); background: var(--bad-bg); }
+.tv-ins.nd  { color: var(--muted); background: var(--card-2); }
+.tv-val { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.tv-val .v { font: 700 38px/1 var(--f-display); color: var(--serie); letter-spacing: -.02em; }
+.tv-val .u { font-size: 16px; color: var(--muted); font-weight: 600; }
+.tv-val .tend { margin-left: auto; font-size: 12.5px; color: var(--muted); }
+.tv-val .tend.sube { color: var(--text); }
+.spark { width: 100%; height: 46px; display: block; }
+.tv-est { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.est { background: var(--card-2); border-radius: 9px; padding: 7px 10px; min-width: 0; }
+.est .k { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); font-weight: 600; }
+.est .x { font-size: 15px; font-weight: 600; }
+.est .t { font-size: 11.5px; color: var(--muted); }
+
+/* ---------- fila: energia + informacion ---------- */
+.fila2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 14px; }
+.panel { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; box-shadow: var(--shadow); min-width: 0; }
+.panel h3 { margin: 0 0 12px; font: 600 15px var(--f-display); }
+.ene .v { font: 700 40px/1 var(--f-display); color: var(--c-ene); letter-spacing: -.02em; }
+.ene .u { font-size: 16px; color: var(--muted); font-weight: 600; margin-left: 4px; }
+.ene .lin { margin-top: 12px; display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+.ene .lin b { color: var(--text); font-weight: 600; }
+.info { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 18px; }
+.info .k { font-size: 12px; color: var(--muted); }
+.info .x { font-size: 16px; font-weight: 600; margin-top: 2px; }
+.info .x.big { font: 700 22px var(--f-display); color: var(--accent); }
+
+/* ---------- historico ---------- */
+.hist .lienzo { position: relative; height: 340px; margin-top: 12px; }
+.hist .resumen { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 10px; font-size: 13px; color: var(--muted); }
+.hist .resumen b { color: var(--text); }
+
+/* ---------- tablas ---------- */
+.tabla-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+th, td { padding: 9px 10px; text-align: right; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+td .sw { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; vertical-align: middle; }
+tbody tr:hover { background: var(--card-2); }
+details summary { cursor: pointer; font: 600 15px var(--f-display); list-style: none; display: flex; align-items: center; gap: 8px; }
+details summary::-webkit-details-marker { display: none; }
+details summary::before { content: "▸"; color: var(--muted); transition: transform .15s; }
+details[open] summary::before { transform: rotate(90deg); }
+details .tabla-wrap { margin-top: 12px; }
+
+.aviso { display: none; padding: 12px 14px; border-radius: 10px; background: var(--bad-bg); color: var(--bad); font-weight: 600; }
+footer { color: var(--faint); font-size: 12.5px; padding-block: 0 28px; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+footer a { color: var(--muted); }
+
+@media (max-width: 1080px) { .vars { grid-template-columns: repeat(2, minmax(0, 1fr)); } .info { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px)  { .fila2 { grid-template-columns: 1fr; } }
+@media (max-width: 620px)  {
+  .vars { grid-template-columns: 1fr; }
+  .head-der { margin-left: 0; }
+  .titulos h1 { font-size: 20px; }
+  .hist .lienzo { height: 260px; }
+  .empuje { margin-left: 0; }
+}
+</style>
+</head>
+<body>
+
+<header class="head">
+  <div class="wrap">
+    <div class="logo" aria-hidden="true">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fde047" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5" fill="#fde047"/><path d="M12 1.5v2.5M12 20v2.5M1.5 12H4M20 12h2.5M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></svg>
+    </div>
+    <div class="titulos">
+      <h1>SMSB · Secador Solar de Briquetas</h1>
+      <p>Monitoreo remoto en tiempo real · Arduino UNO + ESP32 · MQTT → ThingSpeak</p>
+    </div>
+    <div class="head-der">
+      <span class="reloj num" id="reloj">--</span>
+      <span class="pildora" id="pildora"><span class="pt"></span><span id="pildoraTxt">Conectando…</span></span>
+    </div>
+  </div>
+</header>
+
+<div class="estado">
+  <div class="wrap">
+    <span class="msg" id="estadoMsg">Cargando datos del canal…</span>
+    <span class="sep"></span>
+    <span>Último dato: <b class="num" id="eUltimo">--</b></span>
+    <span>Registros en la ventana: <b class="num" id="eN">--</b></span>
+    <span>Canal: <b class="num" id="eCanal">--</b></span>
+  </div>
+</div>
+
+<main class="wrap">
+  <div class="aviso" id="aviso" role="alert"></div>
+
+  <div class="barra">
+    <h2>Variables medidas</h2>
+    <span class="sub" id="ventanaTxt">Estadísticas de las últimas 24 h</span>
+    <div class="chips empuje" id="ventanas" role="group" aria-label="Ventana de tiempo">
+      <button class="chip" data-h="1">1 h</button>
+      <button class="chip" data-h="6">6 h</button>
+      <button class="chip" data-h="12">12 h</button>
+      <button class="chip" data-h="24" aria-pressed="true">24 h</button>
+      <button class="chip" data-h="0">Todo</button>
+    </div>
+  </div>
+
+  <section class="vars" id="vars"></section>
+
+  <section class="fila2">
+    <div class="panel ene">
+      <h3>Energía acumulada</h3>
+      <div><span class="v num" id="eneV">--</span><span class="u">Wh</span></div>
+      <div class="lin">
+        <span>Consumida en la ventana: <b class="num" id="eneVen">--</b></span>
+        <span>Potencia promedio: <b class="num" id="enePot">--</b></span>
+        <span>Medición: ACS712 + FZ0430 (V × I)</span>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>Información del registro</h3>
+      <div class="info">
+        <div><div class="k">Fecha (RTC DS3231)</div><div class="x num" id="iFecha">--</div></div>
+        <div><div class="k">Hora (RTC DS3231)</div><div class="x num" id="iHora">--</div></div>
+        <div><div class="k">Muestra del Arduino</div><div class="x big num" id="iMuestra">--</div></div>
+        <div><div class="k">Entradas en ThingSpeak</div><div class="x num" id="iEntradas">--</div></div>
+        <div><div class="k">Inicio del registro</div><div class="x num" id="iInicio">--</div></div>
+        <div><div class="k">Tiempo registrando</div><div class="x num" id="iDuracion">--</div></div>
+        <div><div class="k">Periodo de publicación</div><div class="x num" id="iPeriodo">--</div></div>
+        <div><div class="k">Datos sin enviar (huecos)</div><div class="x num" id="iHuecos">--</div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel hist">
+    <div class="barra">
+      <h2>Registro histórico</h2>
+      <div class="chips empuje" id="selVar" role="group" aria-label="Variable de la gráfica"></div>
+    </div>
+    <div class="lienzo"><canvas id="gHist" aria-label="Gráfica histórica de la variable seleccionada"></canvas></div>
+    <div class="resumen" id="histRes"></div>
+  </section>
+
+  <section class="panel">
+    <div class="barra" style="margin-bottom:10px">
+      <h2>Resumen estadístico</h2>
+      <span class="sub" id="resVentana">--</span>
+      <button class="btn empuje" id="btnCsv" type="button">Descargar CSV</button>
+    </div>
+    <div class="tabla-wrap"><table id="tResumen"></table></div>
+  </section>
+
+  <section class="panel">
+    <details>
+      <summary>Últimos 30 registros</summary>
+      <div class="tabla-wrap"><table id="tUltimos"></table></div>
+    </details>
+  </section>
+</main>
+
+<footer class="wrap">
+  <span>Proyecto SMSB · UPTC · Microcontroladores</span>
+  <span>Se actualiza solo cada 15 s</span>
+  <a id="linkTs" href="https://thingspeak.mathworks.com/" target="_blank" rel="noopener">Ver canal en ThingSpeak</a>
+</footer>
+
+<script>
+// ============================ CONFIGURACION ============================
+const params = new URLSearchParams(location.search);
+const CANAL  = /^\d+$/.test(params.get('canal') || '') ? params.get('canal') : '3603880';
+const CLAVE  = params.get('key') || '';            // solo si el canal es privado
+const REFRESCO_MS = 15000;
+const MAX_RES = 8000;                                // maximo que entrega ThingSpeak por consulta
+
+const VARS = [
+  { id:'temp', f:'field1', nombre:'Temperatura', unidad:'°C', dec:1, sensor:'DHT11',  color:'--c-temp', ico:'temp' },
+  { id:'hum',  f:'field2', nombre:'Humedad',     unidad:'%',  dec:1, sensor:'DHT11',  color:'--c-hum',  ico:'hum'  },
+  { id:'lux',  f:'field3', nombre:'Luminosidad', unidad:'lx', dec:0, sensor:'BH1750', color:'--c-lux',  ico:'lux'  },
+  { id:'volt', f:'field4', nombre:'Voltaje',     unidad:'V',  dec:3, sensor:'FZ0430', color:'--c-volt', ico:'volt' },
+  { id:'corr', f:'field5', nombre:'Corriente',   unidad:'A',  dec:3, sensor:'ACS712', color:'--c-corr', ico:'corr' },
+  { id:'pot',  f:'field6', nombre:'Potencia',    unidad:'W',  dec:2, sensor:'V × I',  color:'--c-pot',  ico:'pot'  },
+];
+const ENE = { f:'field7', unidad:'Wh', dec:4 };
+const ICONOS = {
+  temp:'<path d="M14 14.8V4a2 2 0 1 0-4 0v10.8a4 4 0 1 0 4 0z"/><path d="M12 9v7"/>',
+  hum: '<path d="M12 3s6 6.6 6 11a6 6 0 0 1-12 0c0-4.4 6-11 6-11z"/>',
+  lux: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  volt:'<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  corr:'<path d="M2 12c2.5 0 2.5-5 5-5s2.5 10 5 10 2.5-10 5-10 2.5 5 5 5"/>',
+  pot: '<path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 18 4-6"/><circle cx="12" cy="18" r="1.3"/>',
+};
+
+// ============================ ESTADO ============================
+let datos = [];          // [{t:Date, id, v:{field1..8}, status}]
+let ventanaH = 24;
+let varHist = 'temp';
+let graf = null;
+let errorCont = 0;
+
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const ES = 'es-CO';
+const fmt = (v, d) => (v == null || !isFinite(v)) ? '--' : v.toLocaleString(ES, { minimumFractionDigits: d, maximumFractionDigits: d });
+const hhmm = t => t.toLocaleTimeString(ES, { hour: '2-digit', minute: '2-digit', hour12: false });
+const fechaHora = t => t.toLocaleString(ES, { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+function duracion(ms) {
+  const m = Math.round(ms / 60000);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60), r = m % 60;
+  return h < 24 ? `${h} h ${r} min` : `${Math.floor(h / 24)} d ${h % 24} h`;
+}
+
+// ============================ CONSTRUCCION ============================
+function construir() {
+  const cont = $('vars');
+  VARS.forEach(v => {
+    const el = document.createElement('article');
+    el.className = 'tv';
+    el.style.setProperty('--serie', `var(${v.color})`);
+    el.innerHTML = `
+      <div class="tv-cab">
+        <div class="tv-ico" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONOS[v.ico]}</svg></div>
+        <div><div class="tv-nom">${v.nombre}</div><div class="tv-sen">${v.sensor}</div></div>
+        <span class="tv-ins nd" id="ins_${v.id}">Sin datos</span>
+      </div>
+      <div class="tv-val"><span class="v num" id="val_${v.id}">--</span><span class="u">${v.unidad}</span><span class="tend num" id="ten_${v.id}"></span></div>
+      <canvas class="spark" id="spk_${v.id}" aria-hidden="true"></canvas>
+      <div class="tv-est">
+        <div class="est"><div class="k">Mínimo</div><div class="x num" id="min_${v.id}">--</div><div class="t num" id="tmin_${v.id}">&nbsp;</div></div>
+        <div class="est"><div class="k">Máximo</div><div class="x num" id="max_${v.id}">--</div><div class="t num" id="tmax_${v.id}">&nbsp;</div></div>
+        <div class="est"><div class="k">Promedio</div><div class="x num" id="pro_${v.id}">--</div></div>
+        <div class="est"><div class="k">Rango</div><div class="x num" id="ran_${v.id}">--</div></div>
+      </div>`;
+    cont.appendChild(el);
+  });
+
+  const sel = $('selVar');
+  VARS.concat([{ id:'ene', nombre:'Energía', color:'--c-ene' }]).forEach(v => {
+    const b = document.createElement('button');
+    b.className = 'chip'; b.dataset.v = v.id;
+    b.setAttribute('aria-pressed', v.id === varHist ? 'true' : 'false');
+    b.innerHTML = `<span class="dot" style="background:var(${v.color})"></span>${v.nombre}`;
+    b.addEventListener('click', () => { varHist = v.id; marcar(sel, b); pintarHistorico(); });
+    sel.appendChild(b);
+  });
+
+  $('ventanas').querySelectorAll('.chip').forEach(b => b.addEventListener('click', () => {
+    ventanaH = +b.dataset.h; marcar($('ventanas'), b); pintar();
+  }));
+
+  $('btnCsv').addEventListener('click', descargarCsv);
+  $('eCanal').textContent = CANAL;
+  $('linkTs').href = `https://thingspeak.mathworks.com/channels/${CANAL}`;
+}
+function marcar(grupo, activo) { grupo.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === activo ? 'true' : 'false')); }
+
+// ============================ DATOS ============================
+async function pedir(n) {
+  let url = `https://api.thingspeak.com/channels/${CANAL}/feeds.json?results=${n}&status=true`;
+  if (CLAVE) url += `&api_key=${encodeURIComponent(CLAVE)}`;
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error(r.status === 400 || r.status === 404 ? 'El canal no existe o es privado.' : `ThingSpeak respondió HTTP ${r.status}.`);
+  const j = await r.json();
+  if (j === -1 || !j.feeds) throw new Error('El canal es privado: hay que hacerlo público en ThingSpeak (Sharing).');
+  return j;
+}
+function convertir(f) {
+  const v = {};
+  for (let i = 1; i <= 8; i++) { const x = parseFloat(f['field' + i]); v['field' + i] = isFinite(x) ? x : null; }
+  return { t: new Date(f.created_at), id: f.entry_id, v, status: f.status || '' };
+}
+async function cargarTodo() {
+  const j = await pedir(MAX_RES);
+  datos = j.feeds.filter(f => f && f.created_at).map(convertir);
+}
+async function actualizar() {
+  try {
+    if (!datos.length) await cargarTodo();
+    else {
+      const j = await pedir(20);
+      const ult = datos[datos.length - 1].id;
+      const nuevos = j.feeds.filter(f => f.entry_id > ult).map(convertir);
+      if (nuevos.length && nuevos[0].id > ult + 1 && nuevos.length === 20) await cargarTodo();   // hueco grande: recargar
+      else datos.push(...nuevos);
+    }
+    errorCont = 0;
+    $('aviso').style.display = 'none';
+    pintar();
+  } catch (e) {
+    errorCont++;
+    $('aviso').textContent = 'No se pudieron leer los datos: ' + e.message + ' Se reintenta en 15 s.';
+    $('aviso').style.display = 'block';
+    estado('bad', 'Sin conexión con ThingSpeak');
+  }
+}
+
+function enVentana() {
+  if (!ventanaH || !datos.length) return datos;
+  const desde = Date.now() - ventanaH * 3600e3;
+  return datos.filter(d => d.t.getTime() >= desde);
+}
+function estad(lista, f) {
+  let n = 0, s = 0, mn = null, mx = null;
+  for (const d of lista) {
+    const x = d.v[f]; if (x == null) continue;
+    n++; s += x;
+    if (!mn || x < mn.x) mn = { x, t: d.t };
+    if (!mx || x > mx.x) mx = { x, t: d.t };
+  }
+  return { n, prom: n ? s / n : null, min: mn, max: mx, rango: n ? mx.x - mn.x : null };
+}
+function ultimoValido(f) { for (let i = datos.length - 1; i >= 0; i--) if (datos[i].v[f] != null) return datos[i]; return null; }
+
+// ============================ PINTAR ============================
+function pintar() {
+  const ven = enVentana();
+  const ult = datos[datos.length - 1];
+  const txtVen = ventanaH ? `las últimas ${ventanaH} h` : 'todo el registro';
+  $('ventanaTxt').textContent = `Estadísticas de ${txtVen}`;
+  $('resVentana').textContent = `${ven.length.toLocaleString(ES)} registros de ${txtVen}`;
+  $('eN').textContent = ven.length.toLocaleString(ES);
+
+  // ---- tarjetas ----
+  VARS.forEach(v => {
+    const e = estad(ven, v.f);
+    const u = ult ? ult.v[v.f] : null;
+    $('val_' + v.id).textContent = fmt(u, v.dec);
+    const ins = $('ins_' + v.id);
+    if (!ult)           { ins.className = 'tv-ins nd';  ins.textContent = 'Sin datos'; }
+    else if (u == null) { ins.className = 'tv-ins bad'; ins.textContent = '✖ Error de lectura'; }
+    else                { ins.className = 'tv-ins ok';  ins.textContent = '✔ Lectura correcta'; }
+    $('min_' + v.id).textContent = e.min ? `${fmt(e.min.x, v.dec)} ${v.unidad}` : '--';
+    $('max_' + v.id).textContent = e.max ? `${fmt(e.max.x, v.dec)} ${v.unidad}` : '--';
+    $('tmin_' + v.id).textContent = e.min ? `a las ${hhmm(e.min.t)}` : ' ';
+    $('tmax_' + v.id).textContent = e.max ? `a las ${hhmm(e.max.t)}` : ' ';
+    $('pro_' + v.id).textContent = e.prom != null ? `${fmt(e.prom, v.dec)} ${v.unidad}` : '--';
+    $('ran_' + v.id).textContent = e.rango != null ? `${fmt(e.rango, v.dec)} ${v.unidad}` : '--';
+
+    // tendencia frente a hace ~5 min
+    const ten = $('ten_' + v.id);
+    const ref = ult ? datos.find(d => d.t >= new Date(ult.t - 5 * 60e3) && d.v[v.f] != null) : null;
+    if (ref && u != null && ref !== ult) {
+      const d = u - ref.v[v.f];
+      const paso = Math.pow(10, -v.dec);
+      ten.textContent = Math.abs(d) < paso ? '= estable (5 min)' : `${d > 0 ? '▲ +' : '▼ '}${fmt(d, v.dec)} en 5 min`;
+    } else ten.textContent = '';
+
+    sparkline($('spk_' + v.id), ven, v.f, css(v.color));
+  });
+
+  // ---- energia ----
+  const ue = ultimoValido(ENE.f);
+  $('eneV').textContent = ue ? fmt(ue.v[ENE.f], ENE.dec) : '--';
+  const ev = ven.filter(d => d.v[ENE.f] != null);
+  if (ev.length > 1) {
+    let cons = 0;                                         // suma de incrementos (tolera reinicios del contador)
+    for (let i = 1; i < ev.length; i++) { const d = ev[i].v[ENE.f] - ev[i - 1].v[ENE.f]; if (d > 0) cons += d; }
+    $('eneVen').textContent = `${fmt(cons, 4)} Wh`;
+  } else $('eneVen').textContent = '--';
+  const ep = estad(ven, 'field6');
+  $('enePot').textContent = ep.prom != null ? `${fmt(ep.prom, 2)} W` : '--';
+
+  // ---- informacion ----
+  if (ult) {
+    const st = (ult.status || '').split('-');            // "DD/MM/AA-HH:MM:SS" (RTC del Arduino)
+    $('iFecha').textContent = st[0] || ult.t.toLocaleDateString(ES);
+    $('iHora').textContent  = st[1] || ult.t.toLocaleTimeString(ES, { hour12: false });
+    $('iMuestra').textContent = ult.v.field8 != null ? ult.v.field8.toLocaleString(ES) : '--';
+    $('iEntradas').textContent = ult.id.toLocaleString(ES);
+    $('iInicio').textContent = fechaHora(datos[0].t);
+    $('iDuracion').textContent = duracion(ult.t - datos[0].t);
+    const ult20 = datos.slice(-21), difs = [];
+    for (let i = 1; i < ult20.length; i++) difs.push((ult20[i].t - ult20[i - 1].t) / 1000);
+    difs.sort((a, b) => a - b);
+    $('iPeriodo').textContent = difs.length ? `${Math.round(difs[difs.length >> 1])} s` : '--';
+    const per = difs.length ? difs[difs.length >> 1] : 20;
+    let huecos = 0;
+    for (let i = 1; i < ven.length; i++) if ((ven[i].t - ven[i - 1].t) / 1000 > per * 3) huecos++;
+    $('iHuecos').textContent = huecos ? `${huecos} corte${huecos > 1 ? 's' : ''}` : 'Ninguno';
+  }
+
+  $('eUltimo').textContent = ult ? fechaHora(ult.t) : '--';
+  revisarEstado();
+  pintarHistorico();
+  pintarTablas(ven);
+}
+
+function sparkline(cv, lista, f, color) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (!w) return;
+  cv.width = w * dpr; cv.height = h * dpr;
+  const c = cv.getContext('2d'); c.scale(dpr, dpr); c.clearRect(0, 0, w, h);
+  const pts = lista.filter(d => d.v[f] != null);
+  if (pts.length < 2) return;
+  const paso = Math.max(1, Math.floor(pts.length / 300));
+  const p = pts.filter((_, i) => i % paso === 0 || i === pts.length - 1);
+  let mn = Infinity, mx = -Infinity;
+  p.forEach(d => { mn = Math.min(mn, d.v[f]); mx = Math.max(mx, d.v[f]); });
+  if (mx - mn < 1e-9) { mx += 1; mn -= 1; }
+  const t0 = p[0].t.getTime(), t1 = p[p.length - 1].t.getTime();
+  const X = t => 2 + (w - 6) * ((t - t0) / Math.max(1, t1 - t0));
+  const Y = x => 3 + (h - 6) * (1 - (x - mn) / (mx - mn));
+  c.beginPath();
+  p.forEach((d, i) => i ? c.lineTo(X(d.t.getTime()), Y(d.v[f])) : c.moveTo(X(d.t.getTime()), Y(d.v[f])));
+  c.strokeStyle = color; c.lineWidth = 1.6; c.lineJoin = 'round'; c.stroke();
+  c.lineTo(X(t1), h); c.lineTo(X(t0), h); c.closePath();
+  const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, color + '40'); g.addColorStop(1, color + '00');
+  c.fillStyle = g; c.fill();
+  const u = p[p.length - 1];
+  c.beginPath(); c.arc(X(u.t.getTime()), Y(u.v[f]), 3, 0, 7); c.fillStyle = color; c.fill();
+}
+
+function pintarHistorico() {
+  const v = varHist === 'ene' ? { f: ENE.f, nombre: 'Energía acumulada', unidad: 'Wh', dec: 4, color: '--c-ene' } : VARS.find(x => x.id === varHist);
+  const ven = enVentana();
+  const paso = Math.max(1, Math.floor(ven.length / 1500));
+  const p = ven.filter((d, i) => i % paso === 0 || i === ven.length - 1);
+  const color = css(v.color);
+  const dias = ven.length && (ven[ven.length - 1].t - ven[0].t) > 20 * 3600e3;
+  const etiquetas = p.map(d => dias ? fechaHora(d.t) : d.t.toLocaleTimeString(ES, { hour: '2-digit', minute: '2-digit', hour12: false }));
+  const valores = p.map(d => d.v[v.f]);
+  const e = estad(ven, v.f);
+
+  if (!graf) {
+    graf = new Chart($('gHist'), {
+      type: 'line',
+      data: { labels: [], datasets: [
+        { data: [], borderWidth: 2, tension: .25, pointRadius: 0, pointHoverRadius: 5, spanGaps: true, fill: 'start' },
+        { data: [], borderWidth: 1, borderDash: [5, 4], pointRadius: 0, label: 'Promedio' },
+      ]},
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: { legend: { display: false },
+          tooltip: { displayColors: false, padding: 10, borderWidth: 1,
+            callbacks: { label: ctx => ctx.datasetIndex ? `Promedio: ${fmt(ctx.parsed.y, graf._dec)} ${graf._u}` : `${graf._n}: ${fmt(ctx.parsed.y, graf._dec)} ${graf._u}` } } },
+        scales: {
+          x: { ticks: { maxTicksLimit: 8, maxRotation: 0, autoSkip: true }, grid: { display: false } },
+          y: { ticks: { maxTicksLimit: 6 }, grace: '5%' },
+        },
+      },
+      plugins: [{ id: 'cruz', afterDatasetsDraw(ch) {
+        const a = ch.tooltip?.getActiveElements(); if (!a?.length) return;
+        const x = a[0].element.x, { top, bottom } = ch.chartArea, c = ch.ctx;
+        c.save(); c.strokeStyle = css('--faint'); c.setLineDash([3, 3]); c.beginPath(); c.moveTo(x, top); c.lineTo(x, bottom); c.stroke(); c.restore();
+      } }],
+    });
+  }
+  graf._n = v.nombre; graf._u = v.unidad; graf._dec = v.dec;
+  const ds = graf.data.datasets;
+  graf.data.labels = etiquetas;
+  ds[0].data = valores; ds[0].borderColor = color; ds[0].backgroundColor = color + '22';
+  ds[0].pointHoverBackgroundColor = color; ds[0].pointHoverBorderColor = css('--card');
+  ds[1].data = e.prom != null ? valores.map(() => e.prom) : []; ds[1].borderColor = css('--muted');
+  const o = graf.options;
+  o.scales.x.ticks.color = o.scales.y.ticks.color = css('--muted');
+  o.scales.y.grid = { color: css('--grid') };
+  o.scales.x.border = { color: css('--border') }; o.scales.y.border = { display: false };
+  o.plugins.tooltip.backgroundColor = css('--card'); o.plugins.tooltip.borderColor = css('--border');
+  o.plugins.tooltip.titleColor = css('--muted'); o.plugins.tooltip.bodyColor = css('--text');
+  graf.update('none');
+
+  const res = $('histRes'); res.textContent = '';
+  const items = e.n ? [
+    ['Variable', `${v.nombre} (${v.unidad})`],
+    ['Mínimo', `${fmt(e.min.x, v.dec)} ${v.unidad} · ${hhmm(e.min.t)}`],
+    ['Máximo', `${fmt(e.max.x, v.dec)} ${v.unidad} · ${hhmm(e.max.t)}`],
+    ['Promedio', `${fmt(e.prom, v.dec)} ${v.unidad} (línea punteada)`],
+    ['Puntos', e.n.toLocaleString(ES)],
+  ] : [['Sin datos en esta ventana', '']];
+  items.forEach(([k, x]) => { const s = document.createElement('span'); s.append(k + (x ? ': ' : '')); const b = document.createElement('b'); b.textContent = x; s.append(b); res.append(s); });
+}
+
+function pintarTablas(ven) {
+  const ult = datos[datos.length - 1];
+  const filas = VARS.map(v => {
+    const e = estad(ven, v.f);
+    return `<tr><td><span class="sw" style="background:var(${v.color})"></span>${v.nombre}</td><td>${v.unidad}</td>
+      <td class="num">${fmt(ult ? ult.v[v.f] : null, v.dec)}</td>
+      <td class="num">${e.min ? fmt(e.min.x, v.dec) : '--'}</td><td class="num">${e.min ? hhmm(e.min.t) : '--'}</td>
+      <td class="num">${e.max ? fmt(e.max.x, v.dec) : '--'}</td><td class="num">${e.max ? hhmm(e.max.t) : '--'}</td>
+      <td class="num">${fmt(e.prom, v.dec)}</td><td class="num">${fmt(e.rango, v.dec)}</td></tr>`;
+  }).join('');
+  $('tResumen').innerHTML = `<thead><tr><th>Variable</th><th>Unidad</th><th>Último</th><th>Mínimo</th><th>Hora mín.</th><th>Máximo</th><th>Hora máx.</th><th>Promedio</th><th>Rango</th></tr></thead><tbody>${filas}</tbody>`;
+
+  const ultimos = datos.slice(-30).reverse();
+  $('tUltimos').innerHTML = `<thead><tr><th>Fecha y hora</th>${VARS.map(v => `<th>${v.nombre} (${v.unidad})</th>`).join('')}<th>Energía (Wh)</th><th>Muestra</th></tr></thead>
+    <tbody>${ultimos.map(d => `<tr><td class="num">${fechaHora(d.t)}</td>${VARS.map(v => `<td class="num">${fmt(d.v[v.f], v.dec)}</td>`).join('')}<td class="num">${fmt(d.v.field7, 4)}</td><td class="num">${d.v.field8 ?? '--'}</td></tr>`).join('')}</tbody>`;
+}
+
+// ============================ ESTADO DE CONEXION ============================
+function estado(tipo, txt) {
+  const p = $('pildora'); p.className = 'pildora ' + tipo; $('pildoraTxt').textContent = txt;
+}
+function revisarEstado() {
+  $('reloj').textContent = new Date().toLocaleString(ES, { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).replace(',', ' ·');
+  if (errorCont || !datos.length) {
+    if (!datos.length && !errorCont) { estado('', 'Sin datos'); }
+    return;
+  }
+  const s = (Date.now() - datos[datos.length - 1].t) / 1000;
+  const hace = s < 90 ? `hace ${Math.round(s)} s` : `hace ${duracion(s * 1000)}`;
+  const m = $('estadoMsg');
+  if (s <= 60)       { estado('ok', 'En línea');  m.className = 'msg ok';   m.textContent = `✔ Recibiendo datos · último ${hace}`; }
+  else if (s <= 300) { estado('warn', 'Retrasado'); m.className = 'msg warn'; m.textContent = `● Datos retrasados · último ${hace}`; }
+  else               { estado('bad', 'Sin datos nuevos'); m.className = 'msg bad'; m.textContent = `✖ El sistema no envía datos · último ${hace}`; }
+}
+
+// ============================ CSV ============================
+function descargarCsv() {
+  const ven = enVentana();
+  const sep = ';';
+  const num = (x, d) => x == null ? '' : x.toFixed(d).replace('.', ',');   // Excel en espanol
+  const lineas = ['Fecha;Hora;Temperatura_C;Humedad_pct;Luminosidad_lx;Voltaje_V;Corriente_A;Potencia_W;Energia_Wh;Muestra'];
+  ven.forEach(d => lineas.push([d.t.toLocaleDateString(ES), d.t.toLocaleTimeString(ES, { hour12: false }),
+    ...VARS.map(v => num(d.v[v.f], v.dec)), num(d.v.field7, 4), d.v.field8 ?? ''].join(sep)));
+  const blob = new Blob(['﻿' + lineas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `SMSB_${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// ============================ ARRANQUE ============================
+construir();
+actualizar();
+setInterval(actualizar, REFRESCO_MS);
+setInterval(revisarEstado, 1000);
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => datos.length && pintar(), 200); });
+matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => datos.length && pintar());
+</script>
+</body>
+</html>
